@@ -89,21 +89,65 @@ page = st.sidebar.radio(
     ]
 )
 
+
 # --------------------------------------------------
-# 5. Verified evaluation summary
+# 5. Dynamic evaluation summary
 # --------------------------------------------------
 
-# These are the verified results from Notebook 04.
-# We will replace them with CSV-derived calculations
-# in the next implementation step.
+# Total evaluation windows
+total_windows = len(window_results)
 
-total_windows = 94307
+# Separate windows inside and outside documented failures
+inside_failure_df = window_results[
+    window_results["failure_period"] == 1
+]
 
-if_anomalies = 3205
-ae_anomalies = 4376
+outside_failure_df = window_results[
+    window_results["failure_period"] == 0
+]
 
-if_failure_rate = 66.49
-ae_failure_rate = 94.61
+# Window counts
+inside_failure_windows = len(inside_failure_df)
+outside_failure_windows = len(outside_failure_df)
+
+# Total flagged windows
+if_anomalies = int(window_results["if_anomaly"].sum())
+ae_anomalies = int(window_results["ae_anomaly"].sum())
+
+# Helper function to calculate percentages
+def calculate_rate(count, total):
+    return round((count / total) * 100, 2) if total > 0 else 0.0
+
+# Overall anomaly flagging rates
+if_anomaly_rate = calculate_rate(
+    if_anomalies, total_windows
+)
+
+ae_anomaly_rate = calculate_rate(
+    ae_anomalies, total_windows
+)
+
+# Inside-failure flagging rates
+if_failure_rate = calculate_rate(
+    inside_failure_df["if_anomaly"].sum(),
+    inside_failure_windows
+)
+
+ae_failure_rate = calculate_rate(
+    inside_failure_df["ae_anomaly"].sum(),
+    inside_failure_windows
+)
+
+# Outside-failure flagging rates
+if_outside_rate = calculate_rate(
+    outside_failure_df["if_anomaly"].sum(),
+    outside_failure_windows
+)
+
+ae_outside_rate = calculate_rate(
+    outside_failure_df["ae_anomaly"].sum(),
+    outside_failure_windows
+)
 
 # --------------------------------------------------
 # 6. Overview
