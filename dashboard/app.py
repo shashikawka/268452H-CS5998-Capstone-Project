@@ -149,6 +149,7 @@ ae_outside_rate = calculate_rate(
     outside_failure_windows
 )
 
+
 # --------------------------------------------------
 # 6. Overview
 # --------------------------------------------------
@@ -164,14 +165,18 @@ if page == "Overview":
     )
 
     st.write(
-        "Two unsupervised machine learning methods "
+        "Two unsupervised machine learning models "
         "are evaluated: Isolation Forest and "
         "a reconstruction-based Autoencoder."
     )
 
+    # --------------------------------------------------
+    # Evaluation summary
+    # --------------------------------------------------
+
     st.subheader("Evaluation Summary")
 
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3, col4 = st.columns(4)
 
     col1.metric(
         "Evaluation Windows",
@@ -179,19 +184,175 @@ if page == "Overview":
     )
 
     col2.metric(
-        "Isolation Forest Alerts",
-        f"{if_anomalies:,}"
+        "Failure Windows",
+        f"{inside_failure_windows:,}"
     )
 
     col3.metric(
-        "Autoencoder Alerts",
+        "Isolation Forest Flags",
+        f"{if_anomalies:,}"
+    )
+
+    col4.metric(
+        "Autoencoder Flags",
         f"{ae_anomalies:,}"
+    )
+
+    st.caption(
+        f"Overall flagging rates: "
+        f"Isolation Forest: {if_anomaly_rate:.2f}% | "
+        f"Autoencoder: {ae_anomaly_rate:.2f}%"
+    )
+
+    st.divider()
+
+    # --------------------------------------------------
+    # Evaluation data distribution
+    # --------------------------------------------------
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        st.subheader("Evaluation Data Distribution")
+
+        distribution_fig = go.Figure(
+            data=[
+                go.Pie(
+                    labels=[
+                        "Outside Documented Failures",
+                        "Inside Documented Failures"
+                    ],
+                    values=[
+                        outside_failure_windows,
+                        inside_failure_windows
+                    ],
+                    hole=0.55,
+                    marker=dict(
+                        colors=["steelblue", "orange"]
+                    ),
+                    textinfo="percent",
+                    hovertemplate=(
+                        "%{label}<br>"
+                        "Windows: %{value:,}<br>"
+                        "Percentage: %{percent}"
+                        "<extra></extra>"
+                    )
+                )
+            ]
+        )
+
+        distribution_fig.update_layout(
+            height=350,
+            margin=dict(l=10, r=10, t=20, b=10),
+            legend=dict(
+                orientation="h",
+                y=-0.15
+            ),
+            annotations=[
+                dict(
+                    text=f"{total_windows:,}",
+                    x=0.5,
+                    y=0.5,
+                    font_size=20,
+                    showarrow=False
+                )
+            ]
+        )
+
+        st.plotly_chart(
+            distribution_fig,
+            use_container_width=True
+        )
+
+    # --------------------------------------------------
+    # Inside-failure model comparison
+    # --------------------------------------------------
+
+    with col2:
+
+        st.subheader("Detection During Failures")
+
+        detection_fig = go.Figure(
+            data=[
+                go.Bar(
+                    x=[
+                        "Isolation Forest",
+                        "Autoencoder"
+                    ],
+                    y=[
+                        if_failure_rate,
+                        ae_failure_rate
+                    ],
+                    marker_color=[
+                        "steelblue",
+                        "seagreen"
+                    ],
+                    text=[
+                        f"{if_failure_rate:.2f}%",
+                        f"{ae_failure_rate:.2f}%"
+                    ],
+                    textposition="outside"
+                )
+            ]
+        )
+
+        detection_fig.update_layout(
+            height=350,
+            yaxis_title="Flagging Rate (%)",
+            yaxis=dict(range=[0, 110]),
+            margin=dict(l=10, r=10, t=20, b=10),
+            showlegend=False
+        )
+
+        st.plotly_chart(
+            detection_fig,
+            use_container_width=True
+        )
+
+    st.divider()
+
+    # --------------------------------------------------
+    # Key findings
+    # --------------------------------------------------
+
+    st.subheader("Key Findings")
+
+    rate_difference = ae_failure_rate - if_failure_rate
+
+    st.write(
+        f"The Autoencoder achieved an inside-failure "
+        f"flagging rate of {ae_failure_rate:.2f}%, "
+        f"compared to {if_failure_rate:.2f}% "
+        f"for Isolation Forest."
+    )
+
+    st.write(
+        f"The difference between the two models "
+        f"is {rate_difference:.2f} percentage points."
+    )
+
+    st.write(
+        f"Outside documented failure periods, "
+        f"Isolation Forest flagged {if_outside_rate:.2f}% "
+        f"of windows, while the Autoencoder flagged "
+        f"{ae_outside_rate:.2f}%."
+    )
+
+    st.warning(
+        "Although the Autoencoder achieved higher "
+        "overall coverage during documented failures, "
+        "it failed to detect Failure 4."
     )
 
     st.info(
         "Results are based on 60-observation windows "
-        "with a stride of 10 observations."
+        "with a stride of 10 observations. "
+        "The dashboard presents historical evaluation "
+        "results and does not perform real-time "
+        "failure prediction."
     )
+
 
 # --------------------------------------------------
 # 7. Model Comparison
@@ -201,18 +362,60 @@ elif page == "Model Comparison":
 
     st.header("Model Comparison")
 
+    st.write(
+        "Comparison of Isolation Forest, Original "
+        "Autoencoder and Sensor-Aware Autoencoder scoring."
+    )
+
+    # Separate documented failures from outside periods
+    failure_df = three_method_results[
+        three_method_results["Period"]
+        != "Outside documented failures"
+    ]
+
+    outside_df = three_method_results[
+        three_method_results["Period"]
+        == "Outside documented failures"
+    ]
+
+    # Calculate sensor-aware scoring results
+    sensor_aware_anomalies = int(
+        three_method_results[
+            "Sensor-Aware AE Anomalies"
+        ].sum()
+    )
+
+    sensor_aware_failure_rate = calculate_rate(
+        failure_df["Sensor-Aware AE Anomalies"].sum(),
+        failure_df["Windows"].sum()
+    )
+
+    sensor_aware_outside_rate = calculate_rate(
+        outside_df["Sensor-Aware AE Anomalies"].sum(),
+        outside_df["Windows"].sum()
+    )
+
+    # Create comparison table
     comparison_df = pd.DataFrame({
-        "Model": [
+        "Scoring Method": [
             "Isolation Forest",
-            "Autoencoder"
+            "Original Autoencoder",
+            "Sensor-Aware Autoencoder"
         ],
         "Flagged Windows": [
             if_anomalies,
-            ae_anomalies
+            ae_anomalies,
+            sensor_aware_anomalies
         ],
-        "Inside-Failure Flagging Rate (%)": [
+        "Inside-Failure Rate (%)": [
             if_failure_rate,
-            ae_failure_rate
+            ae_failure_rate,
+            sensor_aware_failure_rate
+        ],
+        "Outside-Failure Rate (%)": [
+            if_outside_rate,
+            ae_outside_rate,
+            sensor_aware_outside_rate
         ]
     })
 
@@ -222,21 +425,60 @@ elif page == "Model Comparison":
         hide_index=True
     )
 
+
+    # Model comparison chart
     st.subheader(
-        "Anomaly Flagging During Documented Failures"
+        "Flagging Rate During Documented Failures"
     )
 
-    st.bar_chart(
-        comparison_df.set_index("Model")[
-            "Inside-Failure Flagging Rate (%)"
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                y=comparison_df["Scoring Method"],
+                x=comparison_df["Inside-Failure Rate (%)"],
+                orientation="h",
+                marker_color=[
+                    "steelblue",
+                    "seagreen",
+                    "mediumpurple"
+                ],
+                text=[
+                    f"{rate:.2f}%"
+                    for rate in comparison_df[
+                        "Inside-Failure Rate (%)"
+                    ]
+                ],
+                textposition="outside",
+                width=0.5
+            )
         ]
     )
 
-    st.warning(
-        "These percentages describe anomaly flagging "
-        "during documented failure intervals. "
-        "They do not establish early failure prediction "
-        "accuracy or supervised classification recall."
+    fig.update_layout(
+        xaxis_title="Flagging Rate (%)",
+        xaxis=dict(
+            range=[0, 110],
+            dtick=20,
+            ticksuffix="%"
+        ),
+        yaxis=dict(
+            autorange="reversed",
+            title=None,
+            automargin=True
+        ),
+        height=300,
+        margin=dict(
+            l=20,
+            r=40,
+            t=15,
+            b=40
+        ),
+        showlegend=False
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True
     )
 
 # --------------------------------------------------
