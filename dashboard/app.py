@@ -481,6 +481,7 @@ elif page == "Model Comparison":
         use_container_width=True
     )
 
+
 # --------------------------------------------------
 # 8. Interactive Anomaly Timeline
 # --------------------------------------------------
@@ -495,42 +496,67 @@ elif page == "Anomaly Timeline":
         timeline_df["timestamp"]
     )
 
-    selected_model = st.selectbox(
-        "Select Model",
-        ["Isolation Forest", "Autoencoder"]
-    )
+    # Model and period selection
+    filter_col1, filter_col2 = st.columns(2)
 
+    with filter_col1:
+
+        selected_model = st.selectbox(
+            "Select Model",
+            ["Isolation Forest", "Autoencoder"]
+        )
+
+    with filter_col2:
+
+        selected_period = st.selectbox(
+            "Select Time Period",
+            [
+                "All Evaluation Data",
+                "Inside Documented Failures",
+                "Outside Documented Failures"
+            ]
+        )
+
+    # Model-specific scores and thresholds
     if selected_model == "Isolation Forest":
+
         score_col = "if_score"
         anomaly_col = "if_anomaly"
+        threshold = 0.700428
+
     else:
+
         score_col = "ae_score"
         anomaly_col = "ae_anomaly"
+        threshold = 0.937345
 
-    period_options = [
-        str(period)
-        for period in timeline_df["failure_period"]
-        .dropna()
-        .unique()
-    ]
+    # Filter evaluation windows
+    if selected_period == "Inside Documented Failures":
 
-    selected_period = st.selectbox(
-        "Select Time Period",
-        ["All Evaluation Data"] + period_options
-    )
-
-    if selected_period != "All Evaluation Data":
         timeline_df = timeline_df[
-            timeline_df["failure_period"].astype(str)
-            == selected_period
+            timeline_df["failure_period"] == 1
+        ]
+
+    elif selected_period == "Outside Documented Failures":
+
+        timeline_df = timeline_df[
+            timeline_df["failure_period"] == 0
         ]
 
     timeline_df = timeline_df.sort_values("timestamp")
 
+    # Summary metrics
     total = len(timeline_df)
-    anomalies = int(timeline_df[anomaly_col].sum())
 
-    col1, col2 = st.columns(2)
+    anomalies = int(
+        timeline_df[anomaly_col].sum()
+    )
+
+    anomaly_rate = calculate_rate(
+        anomalies, total
+    )
+
+    col1, col2, col3 = st.columns(3)
 
     col1.metric(
         "Total Windows",
@@ -542,14 +568,47 @@ elif page == "Anomaly Timeline":
         f"{anomalies:,}"
     )
 
+    col3.metric(
+        "Flagging Rate",
+        f"{anomaly_rate:.2f}%"
+    )
+
+    # Create anomaly timeline
     fig = go.Figure()
 
+    # Break the line at recording segment boundaries
+    plot_df = timeline_df.copy()
+
+    segment_change = (
+        plot_df["segment_id"]
+        != plot_df["segment_id"].shift()
+    )
+
+    # Also break lines when filtering removes windows
+    original_positions = pd.Series(
+        range(len(window_results)),
+        index=window_results.index
+    )
+
+    position_change = (
+        original_positions.loc[plot_df.index]
+        .diff()
+        .ne(1)
+    )
+
+    plot_df.loc[
+        segment_change | position_change,
+        score_col
+    ] = float("nan")
+
+    # Anomaly score line
     fig.add_trace(
         go.Scattergl(
-            x=timeline_df["timestamp"],
-            y=timeline_df[score_col],
+            x=plot_df["timestamp"],
+            y=plot_df[score_col],
             mode="lines",
             name="Anomaly Score",
+            connectgaps=False,
             line=dict(
                 color="steelblue",
                 width=1
@@ -557,8 +616,9 @@ elif page == "Anomaly Timeline":
         )
     )
 
+    # Flagged windows
     anomalous_df = timeline_df[
-        timeline_df[anomaly_col] == 1
+        timeline_df[anomaly_col] == True
     ]
 
     fig.add_trace(
@@ -574,12 +634,33 @@ elif page == "Anomaly Timeline":
         )
     )
 
+    # Validation-based anomaly threshold
+    fig.add_hline(
+        y=threshold,
+        line_dash="dash",
+        line_color="orange",
+        line_width=2,
+        annotation_text=f"Threshold: {threshold:.6f}",
+        annotation_position="top left"
+    )
+
+    # Chart layout
     fig.update_layout(
         title=f"{selected_model} Anomaly Scores",
         xaxis_title="Timestamp",
         yaxis_title="Anomaly Score",
         hovermode="closest",
-        height=500
+        height=450,
+        margin=dict(
+            l=20,
+            r=20,
+            t=50,
+            b=20
+        ),
+        legend=dict(
+            orientation="h",
+            y=-0.2
+        )
     )
 
     st.plotly_chart(
@@ -588,9 +669,11 @@ elif page == "Anomaly Timeline":
     )
 
     st.caption(
-        "Red markers indicate windows flagged as anomalous "
-        "using the saved model predictions. "
-        "These are not necessarily confirmed failures."
+        "Red markers represent flagged windows. "
+        "The orange dashed line represents the "
+        "validation-based anomaly threshold. "
+        "Flagged windows are not necessarily "
+        "confirmed failures."
     )
 
 # --------------------------------------------------
