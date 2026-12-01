@@ -676,6 +676,7 @@ elif page == "Anomaly Timeline":
         "confirmed failures."
     )
 
+
 # --------------------------------------------------
 # 9. Failure Analysis
 # --------------------------------------------------
@@ -684,10 +685,133 @@ elif page == "Failure Analysis":
 
     st.header("Failure Period Analysis")
 
-    st.info(
-        "Detailed failure-period comparisons "
-        "will be implemented in the next step."
+    st.write(
+        "Comparison of anomaly flagging performance "
+        "across the documented failure periods."
     )
+
+    # Select documented failure periods only
+    failure_df = three_method_results[
+        three_method_results["Period"]
+        != "Outside documented failures"
+    ].copy()
+
+    # Summary metrics
+    col1, col2 = st.columns(2)
+
+    col1.metric(
+        "Documented Failure Periods",
+        len(failure_df)
+    )
+
+    col2.metric(
+        "Failure Windows",
+        f"{failure_df['Windows'].sum():,}"
+    )
+
+    # Failure comparison table
+    st.subheader("Failure Period Comparison")
+
+    display_df = failure_df[
+        [
+            "Period",
+            "Windows",
+            "IF Rate (%)",
+            "Original AE Rate (%)",
+            "Sensor-Aware AE Rate (%)"
+        ]
+    ]
+
+    st.dataframe(
+        display_df,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    # Grouped bar chart
+    st.subheader(
+        "Anomaly Flagging Rate by Failure Period"
+    )
+
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Bar(
+            x=failure_df["Period"],
+            y=failure_df["IF Rate (%)"],
+            name="Isolation Forest",
+            marker_color="steelblue"
+        )
+    )
+
+    fig.add_trace(
+        go.Bar(
+            x=failure_df["Period"],
+            y=failure_df["Original AE Rate (%)"],
+            name="Original Autoencoder",
+            marker_color="seagreen"
+        )
+    )
+
+    fig.add_trace(
+        go.Bar(
+            x=failure_df["Period"],
+            y=failure_df["Sensor-Aware AE Rate (%)"],
+            name="Sensor-Aware Autoencoder",
+            marker_color="mediumpurple"
+        )
+    )
+
+    fig.update_layout(
+        barmode="group",
+        xaxis_title="Documented Failure Period",
+        yaxis_title="Flagging Rate (%)",
+        yaxis=dict(
+            range=[0, 110],
+            dtick=20,
+            ticksuffix="%"
+        ),
+        height=400,
+        margin=dict(
+            l=20,
+            r=20,
+            t=20,
+            b=40
+        ),
+        legend=dict(
+            orientation="h",
+            y=-0.2
+        )
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True
+    )
+
+    # Interpretation of experimental results
+    st.subheader("Key Findings")
+
+    st.write(
+        "The Original Autoencoder achieved higher "
+        "flagging rates than Isolation Forest during "
+        "the first three documented failures."
+    )
+
+    st.warning(
+        "Both Autoencoder scoring methods failed to "
+        "flag any windows during Failure 4, while "
+        "Isolation Forest detected some abnormal windows. "
+        "This highlights a limitation of the "
+        "reconstruction-based approach."
+    )
+
+    st.caption(
+        "These results describe anomaly flagging "
+        "during documented failure intervals and "
+        "do not establish early failure prediction."
+    )
+
 
 # --------------------------------------------------
 # 10. Sensor Analysis
