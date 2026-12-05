@@ -41,6 +41,27 @@ def load_results():
         three_method_results
     )
 
+@st.cache_data
+def load_sensor_data():
+
+    sensor_df = pd.read_csv(
+        DATA_DIR / "sensor_analysis.csv"
+    )
+
+    date_columns = [
+        "timestamp",
+        "failure_start",
+        "failure_end"
+    ]
+
+    for column in date_columns:
+        sensor_df[column] = pd.to_datetime(
+            sensor_df[column],
+            format="mixed"
+        )
+
+    return sensor_df
+
 
 try:
     (
@@ -184,17 +205,17 @@ if page == "Overview":
     )
 
     col2.metric(
-        "Failure Windows",
+        "Total windows within failure periods",
         f"{inside_failure_windows:,}"
     )
 
     col3.metric(
-        "Isolation Forest Flags",
+        "Isolation Forest Flags (Evaluation anomaly count)",
         f"{if_anomalies:,}"
     )
 
     col4.metric(
-        "Autoencoder Flags",
+        "Autoencoder Flags (Evaluation anomaly count)",
         f"{ae_anomalies:,}"
     )
 
@@ -214,7 +235,7 @@ if page == "Overview":
 
     with col1:
 
-        st.subheader("Evaluation Data Distribution")
+        st.subheader("Evaluation Windows Distribution")
 
         distribution_fig = go.Figure(
             data=[
@@ -271,7 +292,7 @@ if page == "Overview":
 
     with col2:
 
-        st.subheader("Detection During Failures")
+        st.subheader("Detection Inside Documented Failures")
 
         detection_fig = go.Figure(
             data=[
@@ -402,7 +423,7 @@ elif page == "Model Comparison":
             "Original Autoencoder",
             "Sensor-Aware Autoencoder"
         ],
-        "Flagged Windows": [
+        "Flagged Windows (as anomalies)": [
             if_anomalies,
             ae_anomalies,
             sensor_aware_anomalies
@@ -705,7 +726,7 @@ elif page == "Failure Analysis":
     )
 
     col2.metric(
-        "Failure Windows",
+        "Failure Windows 3",
         f"{failure_df['Windows'].sum():,}"
     )
 
@@ -821,50 +842,147 @@ elif page == "Sensor Analysis":
 
     st.header("Sensor Analysis")
 
+    st.write(
+        "Explore original sensor readings during "
+        "documented failure periods and surrounding "
+        "observations."
+    )
+
+    # Load sensor data
+    try:
+        sensor_df = load_sensor_data()
+
+    except (FileNotFoundError, pd.errors.EmptyDataError):
+        st.error("Sensor analysis dataset is unavailable.")
+        st.stop()
+
+    # Continuous sensor variables
+    sensor_columns = [
+        "TP2",
+        "TP3",
+        "H1",
+        "DV_pressure",
+        "Reservoirs",
+        "Oil_temperature",
+        "Motor_current"
+    ]
+
+    # Selection filters
+    filter_col1, filter_col2 = st.columns(2)
+
+    with filter_col1:
+
+        selected_sensor = st.selectbox(
+            "Select Sensor",
+            sensor_columns
+        )
+
+    with filter_col2:
+
+        selected_failure = st.selectbox(
+            "Select Failure Period",
+            sorted(sensor_df["failure_name"].unique())
+        )
+
+    # Filter selected failure
+    selected_df = sensor_df[
+        sensor_df["failure_name"] == selected_failure
+    ].copy()
+
+    selected_df = selected_df.sort_values("timestamp")
+
+    failure_start = selected_df["failure_start"].iloc[0]
+    failure_end = selected_df["failure_end"].iloc[0]
+
+    # Summary metrics
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Total Readings",
+        f"{len(selected_df):,}"
+    )
+
+    col2.metric(
+        "Minimum Value",
+        f"{selected_df[selected_sensor].min():.2f}"
+    )
+
+    col3.metric(
+        "Maximum Value",
+        f"{selected_df[selected_sensor].max():.2f}"
+    )
+
+    # Sensor behaviour chart
+    st.subheader("Sensor Behaviour Over Time")
+
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Scattergl(
+            x=selected_df["timestamp"],
+            y=selected_df[selected_sensor],
+            mode="markers",
+            name=selected_sensor,
+            marker=dict(
+                color="steelblue",
+                size=3
+            )
+        )
+    )
+
+    # Highlight documented failure interval
+    fig.add_vrect(
+        x0=failure_start,
+        x1=failure_end,
+        fillcolor="orange",
+        opacity=0.15,
+        line_width=0,
+        annotation_text="Documented Failure",
+        annotation_position="top left"
+    )
+
+    fig.update_layout(
+        title=f"{selected_sensor} — {selected_failure}",
+        xaxis_title="Timestamp",
+        yaxis_title=selected_sensor,
+        hovermode="closest",
+        height=450,
+        margin=dict(
+            l=20,
+            r=20,
+            t=50,
+            b=40
+        ),
+        showlegend=False
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True
+    )
+
+    # Display documented failure interval
     st.info(
-        "Interactive sensor visualizations "
-        "will be added after connecting "
-        "the processed sensor data."
+        f"Documented failure interval: "
+        f"{failure_start:%Y-%m-%d %H:%M} to "
+        f"{failure_end:%Y-%m-%d %H:%M}"
+    )
+
+    st.caption(
+        "The shaded area represents the documented "
+        "failure interval. Sensor values are original, "
+        "unstandardized measurements. Observations "
+        "outside the interval are included for comparison."
+    )
+
+    st.caption(
+        "These results describe anomaly flagging "
+        "during documented failure intervals and "
+        "do not establish early failure prediction."
     )
 
 # --------------------------------------------------
-# 11. Data verification
-# --------------------------------------------------
-
-with st.expander("Data Verification"):
-
-    st.write(
-        "Window Results:",
-        window_results.shape
-    )
-
-    st.write(
-        "Window Columns:",
-        window_results.columns.tolist()
-    )
-
-    st.write(
-        "Failure Results:",
-        failure_results.shape
-    )
-
-    st.write(
-        "Failure Columns:",
-        failure_results.columns.tolist()
-    )
-
-    st.write(
-        "Three-Method Results:",
-        three_method_results.shape
-    )
-
-    st.write(
-        "Three-Method Columns:",
-        three_method_results.columns.tolist()
-    )
-
-# --------------------------------------------------
-# 12. Footer
+# 11. Footer
 # --------------------------------------------------
 
 st.divider()
